@@ -118,8 +118,8 @@ nav button.on{color:var(--green);font-weight:700}
       <div id="historyList"></div>
     </div>
     <div class="card">
-      <h2>Export to the vault</h2>
-      <p class="small muted" style="margin-top:0">Sends unexported meals as a Markdown note plus CSV. Share it into a Claude chat to file it in the vault.</p>
+      <h2>Weekly export</h2>
+      <p class="small muted" style="margin-top:0">Sends unexported meals as a Markdown note plus CSV. Share or paste it into a chat to file it.</p>
       <div class="row" style="flex-wrap:wrap">
         <button class="primary" id="btnShare">Share files</button>
         <button id="btnCopy">Copy for Claude</button>
@@ -141,7 +141,7 @@ nav button.on{color:var(--green);font-weight:700}
     </div>
     <div class="card">
       <h2>Daily goals</h2>
-      <p class="small muted" style="margin-top:0">Edit when HEALTH sends new targets.</p>
+      <p class="small muted" style="margin-top:0">Set your own daily targets.</p>
       <div class="nums" style="grid-template-columns:repeat(2,1fr)">
         <div><label>Calories (kcal)</label><input id="gKcal" type="number" inputmode="numeric"></div>
         <div><label>Protein (g)</label><input id="gP" type="number" inputmode="numeric"></div>
@@ -157,7 +157,7 @@ nav button.on{color:var(--green);font-weight:700}
       <p class="small muted" style="margin-top:0" id="dataInfo"></p>
       <button class="warn" id="btnWipe">Delete all meals on this phone</button>
     </div>
-    <p class="tiny muted" style="text-align:center">Thali Scan v1.0 · BUILD · Workshop</p>
+    <p class="tiny muted" style="text-align:center">Thali Scan v1.0</p>
   </section>
 </main>
 
@@ -221,7 +221,7 @@ const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
 };
-const DEFAULT_SETTINGS = { key:"", model:"gemini-3.6-flash", kcal:1900, p:170, c:180, f:60, diet:"vegetarian, home-cooked Indian" };
+const DEFAULT_SETTINGS = { key:"", model:"gemini-3.6-flash", kcal:2000, p:100, c:250, f:65, diet:"Indian home food" };
 let settings = Object.assign({}, DEFAULT_SETTINGS, LS.get("ts.settings", {}));
 let meals = LS.get("ts.meals", []);
 const saveMeals = () => LS.set("ts.meals", meals);
@@ -477,7 +477,7 @@ function exportPayload(){
   const dt = days.map(k => ({ k, t:sumItems(byDay[k].flatMap(m=>m.items)) }));
   const avg = dt.reduce((a,d)=>{ for (const x of ["kcal","p","c","f"]) a[x]+=d.t[x]/dt.length; return a; }, {kcal:0,p:0,c:0,f:0});
   const esc = s => String(s).replace(/\|/g,"/").replace(/\n/g," ");
-  let md = `---\narea: HEALTH\nstatus: active\ntype: meal-log\ncreated: ${todayKey()}\nperiod: ${from} to ${to}\nsource: Thali Scan v1.0\ntags: [nutrition, meal-log]\n---\n\n`;
+  let md = `---\narea: health\nstatus: active\ntype: meal-log\ncreated: ${todayKey()}\nperiod: ${from} to ${to}\nsource: Thali Scan v1.0\ntags: [nutrition, meal-log]\n---\n\n`;
   md += `# Meal log ${from} to ${to}\n\nGoals: ${settings.kcal} kcal · protein ${settings.p} g · carbs ${settings.c} g · fat ${settings.f} g\n\n`;
   md += `## Daily totals\n| Day | kcal | Protein g | Carbs g | Fat g | Meals |\n|---|---|---|---|---|---|\n`;
   for (const d of dt) md += `| ${d.k} | ${r0(d.t.kcal)} | ${r0(d.t.p)} | ${r0(d.t.c)} | ${r0(d.t.f)} | ${byDay[d.k].length} |\n`;
@@ -508,14 +508,14 @@ async function doShare(){
   const p = exportPayload(); if (!p) return toast("Nothing new to export");
   const files = [ new File([p.md], p.base+".md", {type:"text/markdown"}), new File([p.csv], p.base+".csv", {type:"text/csv"}) ];
   try{
-    if (navigator.canShare && navigator.canShare({ files })){ await navigator.share({ files, title:p.base, text:"File this meal log into the vault (HEALTH/Nutrition/Meal Logs)." }); }
+    if (navigator.canShare && navigator.canShare({ files })){ await navigator.share({ files, title:p.base, text:"Please file this meal log." }); }
     else { downloadFiles(p); }
     afterExport(p.ids);
   }catch(e){ if (e.name !== "AbortError") toast("Share failed: "+e.message); }
 }
 async function doCopy(){
   const p = exportPayload(); if (!p) return toast("Nothing new to export");
-  const text = `Please file this Thali Scan meal log into the vault at 02_Areas/HEALTH/Nutrition/Meal Logs/ as "${p.base}.md" and "${p.base}.csv".\n\n=== ${p.base}.md ===\n${p.md}\n=== ${p.base}.csv ===\n${p.csv}`;
+  const text = `Please file this Thali Scan meal log in my meal logs folder as "${p.base}.md" and "${p.base}.csv".\n\n=== ${p.base}.md ===\n${p.md}\n=== ${p.base}.csv ===\n${p.csv}`;
   try{ await navigator.clipboard.writeText(text); toast("Copied. Paste it into a Claude chat."); afterExport(p.ids); }
   catch(e){ toast("Copy failed: "+e.message); }
 }
