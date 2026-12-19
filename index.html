@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3b2d">
+<title>Thali Scan</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#f6f1e7; --card:#fffdf8; --ink:#1d1b16; --muted:#6f6a5f; --line:#e6dfd0;
+  --green:#1f3b2d; --leaf:#3d7a55; --turmeric:#e0a526; --chili:#c2462e; --sky:#3f6fa8;
+  --r:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+header{position:sticky;top:0;z-index:5;background:var(--green);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px}
+header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px;flex:1}
+header .date{font-size:13px;opacity:.8}
+main{padding:14px 14px 110px;max-width:560px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.muted{color:var(--muted)} .small{font-size:13px} .tiny{font-size:12px}
+.row{display:flex;align-items:center;gap:10px}
+.spread{display:flex;justify-content:space-between;align-items:center;gap:10px}
+h2{font-size:15px;margin:0 0 10px;font-weight:700}
+button{font:inherit;border:0;border-radius:12px;padding:10px 14px;background:#ece5d6;color:var(--ink);cursor:pointer}
+button.primary{background:var(--green);color:#fff;font-weight:600}
+button.warn{background:#f6dcd5;color:#7a2312}
+button.ghost{background:transparent;padding:6px 8px;color:var(--muted)}
+button:disabled{opacity:.5}
+input,select,textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+/* ring */
+.ringwrap{display:flex;align-items:center;gap:16px}
+.ring{position:relative;width:132px;height:132px;flex:none}
+.ring svg{transform:rotate(-90deg)}
+.ring .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .big{font-size:26px;font-weight:800;line-height:1}
+.macros{flex:1;display:grid;gap:9px}
+.bar{height:8px;background:#efe8da;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px}
+.mlabel{display:flex;justify-content:space-between;font-size:13px;margin-bottom:3px}
+/* meals */
+.meal{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.meal:first-of-type{border-top:0}
+.thumb{width:52px;height:52px;border-radius:10px;background:#efe8da center/cover;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px}
+.meal .info{flex:1;min-width:0}
+.meal .title{font-weight:600}
+.meal .items{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kcal{font-weight:700;white-space:nowrap}
+.pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:#efe8da;color:var(--muted);margin-right:4px}
+/* fab */
+.fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(70px + env(safe-area-inset-bottom));z-index:6;background:var(--turmeric);color:#2b1d00;font-weight:800;font-size:17px;padding:14px 26px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:5;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border-radius:0;padding:12px 0;font-size:13px;color:var(--muted)}
+nav button.on{color:var(--green);font-weight:700}
+/* sheet */
+.sheet{position:fixed;inset:0;z-index:20;background:rgba(20,18,12,.45);display:none;align-items:flex-end;justify-content:center}
+.sheet.open{display:flex}
+.sheet .panel{background:var(--bg);width:100%;max-width:560px;max-height:94vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 14px calc(18px + env(safe-area-inset-bottom))}
+.preview{width:100%;max-height:260px;object-fit:cover;border-radius:14px;display:block;margin-bottom:10px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
+.item .name{font-weight:600;border:0;padding:0;background:transparent;font-size:16px}
+.item .portion{border:0;padding:0;background:transparent;font-size:13px;color:var(--muted)}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.nums div{font-size:11px;color:var(--muted);text-align:center}
+.nums input{padding:6px 4px;text-align:center;font-size:15px}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{padding:4px 10px;border-radius:8px}
+.qty span{min-width:36px;text-align:center;font-weight:600}
+.conf-low{border-color:var(--chili)}
+.totals{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;gap:6px}
+.totals b{display:block;font-size:18px}
+.spinner{width:34px;height:34px;border:4px solid #e6dfd0;border-top-color:var(--green);border-radius:50%;animation:spin 1s linear infinite;margin:18px auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+.banner{background:#fff3d4;border:1px solid #f0d58a;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.err{background:#fbe3dd;border:1px solid #efb4a6;color:#6d1f0f;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px;white-space:pre-wrap}
+.hidden{display:none!important}
+.day{padding:10px 0;border-top:1px solid var(--line)}
+.day:first-child{border-top:0}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:140px;background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header><h1>🍛 Thali Scan</h1><span class="date" id="hdrDate"></span></header>
+
+<main>
+  <!-- TODAY -->
+  <section id="vToday">
+    <div id="exportBanner" class="banner hidden"></div>
+    <div id="keyBanner" class="banner hidden">Add your free Gemini API key in <b>Settings</b> to start scanning.</div>
+    <div class="card">
+      <div class="ringwrap">
+        <div class="ring">
+          <svg width="132" height="132" viewBox="0 0 132 132">
+            <circle cx="66" cy="66" r="56" fill="none" stroke="#efe8da" stroke-width="14"/>
+            <circle id="ringArc" cx="66" cy="66" r="56" fill="none" stroke="#3d7a55" stroke-width="14" stroke-linecap="round" stroke-dasharray="351.86" stroke-dashoffset="351.86"/>
+          </svg>
+          <div class="center"><div class="big" id="kcalLeft">0</div><div class="tiny muted" id="kcalLeftLbl">kcal left</div></div>
+        </div>
+        <div class="macros" id="macroBars"></div>
+      </div>
+      <div class="small muted" style="margin-top:10px" id="kcalLine"></div>
+    </div>
+    <div class="card">
+      <h2>Today's meals</h2>
+      <div id="todayMeals"></div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="vHistory" class="hidden">
+    <div class="card">
+      <h2>Last 7 days</h2>
+      <div id="historyList"></div>
+    </div>
+    <div class="card">
+      <h2>Export to the vault</h2>
+      <p class="small muted" style="margin-top:0">Sends unexported meals as a Markdown note plus CSV. Share it into a Claude chat to file it in the vault.</p>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="primary" id="btnShare">Share files</button>
+        <button id="btnCopy">Copy for Claude</button>
+        <button id="btnDownload">Download</button>
+      </div>
+      <p class="tiny muted" id="exportStatus"></p>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="vSettings" class="hidden">
+    <div class="card">
+      <h2>Gemini API key</h2>
+      <p class="small muted" style="margin-top:0">Get a free key at aistudio.google.com → Get API key. It is saved only on this phone.</p>
+      <input id="sKey" type="password" autocomplete="off" placeholder="Paste key here">
+      <label>Model</label>
+      <div class="row"><select id="sModel"></select><button id="btnModels" style="flex:none">Refresh</button></div>
+      <p class="tiny muted" id="modelStatus"></p>
+    </div>
+    <div class="card">
+      <h2>Daily goals</h2>
+      <p class="small muted" style="margin-top:0">Edit when HEALTH sends new targets.</p>
+      <div class="nums" style="grid-template-columns:repeat(2,1fr)">
+        <div><label>Calories (kcal)</label><input id="gKcal" type="number" inputmode="numeric"></div>
+        <div><label>Protein (g)</label><input id="gP" type="number" inputmode="numeric"></div>
+        <div><label>Carbs (g)</label><input id="gC" type="number" inputmode="numeric"></div>
+        <div><label>Fat (g)</label><input id="gF" type="number" inputmode="numeric"></div>
+      </div>
+      <label>Diet notes for the scanner</label>
+      <input id="sDiet" placeholder="e.g. vegetarian, home-cooked, less oil">
+      <div style="margin-top:12px"><button class="primary" id="btnSaveSettings">Save settings</button></div>
+    </div>
+    <div class="card">
+      <h2>Data</h2>
+      <p class="small muted" style="margin-top:0" id="dataInfo"></p>
+      <button class="warn" id="btnWipe">Delete all meals on this phone</button>
+    </div>
+    <p class="tiny muted" style="text-align:center">Thali Scan v1.0 · BUILD · Workshop</p>
+  </section>
+</main>
+
+<button class="fab" id="fab">📷 Scan meal</button>
+<nav>
+  <button data-v="vToday" class="on">Today</button>
+  <button data-v="vHistory">History</button>
+  <button data-v="vSettings">Settings</button>
+</nav>
+
+<input type="file" id="fileCam" accept="image/*" capture="environment" class="hidden">
+<input type="file" id="fileGal" accept="image/*" class="hidden">
+
+<!-- SCAN SHEET -->
+<div class="sheet" id="sheet">
+  <div class="panel">
+    <div class="spread"><h2 id="sheetTitle" style="margin:0">New meal</h2><button class="ghost" id="btnClose">✕</button></div>
+
+    <div id="stepPick">
+      <div class="row" style="margin:12px 0">
+        <button class="primary" style="flex:1" id="btnCam">📷 Camera</button>
+        <button style="flex:1" id="btnGal">🖼️ Gallery</button>
+      </div>
+      <label>Or describe it (optional with a photo)</label>
+      <textarea id="mealNote" rows="2" placeholder="e.g. 2 phulka, 1 katori dal tadka, bhindi sabzi, curd"></textarea>
+      <div style="margin-top:10px"><button id="btnDescribe" style="width:100%">Estimate from text only</button></div>
+    </div>
+
+    <div id="stepWork" class="hidden">
+      <img id="preview" class="preview hidden" alt="">
+      <div id="working" class="hidden"><div class="spinner"></div><p class="small muted" style="text-align:center">Reading your thali…</p></div>
+      <div id="scanErr" class="err hidden"></div>
+      <div id="editor" class="hidden">
+        <div class="row" style="margin-bottom:10px">
+          <select id="mealType" style="flex:1">
+            <option>Breakfast</option><option>Lunch</option><option>Snack</option><option>Dinner</option>
+          </select>
+          <input id="mealTime" type="time" style="flex:1">
+        </div>
+        <div id="items"></div>
+        <div class="row" style="margin:6px 0 12px">
+          <input id="addText" placeholder="Add item, e.g. 1 glass chaas">
+          <button id="btnAdd" style="flex:none">Add</button>
+        </div>
+        <div class="card totals" id="mealTotals"></div>
+        <p class="tiny muted" id="aiNote"></p>
+        <div class="row">
+          <button class="warn hidden" id="btnDeleteMeal">Delete</button>
+          <button class="primary" style="flex:1" id="btnSaveMeal">Save meal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ---------- storage ---------- */
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+};
+const DEFAULT_SETTINGS = { key:"", model:"gemini-3.6-flash", kcal:1900, p:170, c:180, f:60, diet:"vegetarian, home-cooked Indian" };
+let settings = Object.assign({}, DEFAULT_SETTINGS, LS.get("ts.settings", {}));
+let meals = LS.get("ts.meals", []);
+const saveMeals = () => LS.set("ts.meals", meals);
+const KEEP_DAYS = 7;
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const r0 = n => Math.round(Number(n) || 0);
+const r1 = n => Math.round((Number(n) || 0) * 10) / 10;
+const dayKey = ts => { const d = new Date(ts); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+const todayKey = () => dayKey(Date.now());
+const fmtDay = k => new Date(k+"T12:00").toLocaleDateString("en-IN",{weekday:"short", day:"numeric", month:"short"});
+const fmtTime = ts => new Date(ts).toLocaleTimeString("en-IN",{hour:"2-digit", minute:"2-digit"});
+function el(tag, attrs, ...kids){
+  const e = document.createElement(tag);
+  for (const k in (attrs||{})){ if(k==="class") e.className = attrs[k]; else if(k==="text") e.textContent = attrs[k]; else if(k==="style") e.style.cssText = attrs[k]; else e.setAttribute(k, attrs[k]); }
+  for (const c of kids){ if(c==null) continue; e.append(c.nodeType ? c : document.createTextNode(c)); }
+  return e;
+}
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),2200); }
+function sumItems(items){ return items.reduce((a,it)=>{ const q = it.qty ?? 1; a.kcal+=it.kcal*q; a.p+=it.p*q; a.c+=it.c*q; a.f+=it.f*q; return a; }, {kcal:0,p:0,c:0,f:0}); }
+function guessType(ts){ const h = new Date(ts).getHours(); return h<11?"Breakfast":h<16?"Lunch":h<19?"Snack":"Dinner"; }
+
+/* ---------- image ---------- */
+function loadImage(file){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => res({img, url}); img.onerror = () => rej(new Error("Could not open that image."));
+    img.src = url;
+  });
+}
+function toJpeg(img, max, q){
+  const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth*s); c.height = Math.round(img.naturalHeight*s);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", q);
+}
+
+/* ---------- Gemini ---------- */
+const API = "https://generativelanguage.googleapis.com/v1beta";
+const SCHEMA = {
+  type:"OBJECT",
+  properties:{
+    items:{ type:"ARRAY", items:{ type:"OBJECT", properties:{
+      name:{type:"STRING", description:"Dish name as an Indian would say it, e.g. Dal tadka, Phulka, Bhindi masala"},
+      portion:{type:"STRING", description:"Household measure, e.g. '2 medium', '1 katori (150 ml)'"},
+      grams:{type:"NUMBER"}, kcal:{type:"NUMBER"}, protein_g:{type:"NUMBER"}, carbs_g:{type:"NUMBER"}, fat_g:{type:"NUMBER"},
+      confidence:{type:"STRING", enum:["high","medium","low"]}
+    }, required:["name","portion","grams","kcal","protein_g","carbs_g","fat_g","confidence"] } },
+    note:{ type:"STRING", description:"One short line: assumptions about oil/ghee or hidden items, or 'not food' if no food is visible" }
+  },
+  required:["items","note"]
+};
+function prompt(extra){
+  return `You are a nutritionist who knows Indian home food very well (North and South Indian, Rajasthani, street food).
+Identify every distinct food and drink item in this meal and estimate the portion actually on the plate.
+Use household Indian measures: katori/bowl ≈ 150 ml, medium phulka/roti ≈ 35-40 g, paratha ≈ 80 g, rice serving in grams, glass ≈ 200 ml.
+Account for visible ghee, oil, butter and tadka. Count multiples (e.g. 3 rotis = one item with portion "3 medium").
+Use standard Indian food composition values (IFCT/NIN). Be realistic, not optimistic.
+Person's diet: ${settings.diet || "Indian"}.${extra ? `\nUser's note about the meal (trust this over the photo for quantities): ${extra}` : ""}
+Return per-item totals for the stated portion.`;
+}
+async function gemini(parts){
+  if (!settings.key) throw new Error("No API key yet. Add it in Settings.");
+  const body = { contents:[{ role:"user", parts }], generationConfig:{ temperature:0.2, responseMimeType:"application/json", responseSchema:SCHEMA } };
+  const res = await fetch(`${API}/models/${encodeURIComponent(settings.model)}:generateContent`, {
+    method:"POST", headers:{ "Content-Type":"application/json", "x-goog-api-key":settings.key }, body:JSON.stringify(body)
+  });
+  const data = await res.json().catch(()=> ({}));
+  if (!res.ok){
+    const m = data?.error?.message || res.statusText;
+    if (res.status===429) throw new Error("Free limit reached for now. Wait a minute, or try again tomorrow.\n("+m+")");
+    if (res.status===400 && /API key/i.test(m)) throw new Error("Gemini rejected the API key. Check it in Settings.");
+    if (res.status===404) throw new Error(`Model "${settings.model}" was not found. Tap Refresh in Settings and pick another.`);
+    throw new Error("Gemini error "+res.status+": "+m);
+  }
+  const text = data?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("") || "";
+  let out; try{ out = JSON.parse(text); }catch(e){ throw new Error("Could not read Gemini's answer. Try again."); }
+  const items = (out.items||[]).map(it => ({
+    name:String(it.name||"Item"), portion:String(it.portion||""), grams:r0(it.grams),
+    kcal:r0(it.kcal), p:r1(it.protein_g), c:r1(it.carbs_g), f:r1(it.fat_g), conf:it.confidence||"medium", qty:1
+  }));
+  return { items, note:String(out.note||"") };
+}
+async function listModels(){
+  if (!settings.key) throw new Error("Add the key first.");
+  const res = await fetch(`${API}/models?pageSize=200`, { headers:{ "x-goog-api-key":settings.key } });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error?.message || "Could not list models");
+  return (data.models||[])
+    .filter(m => (m.supportedGenerationMethods||[]).includes("generateContent") && /gemini/i.test(m.name) && !/(tts|image|audio|live|embed)/i.test(m.name))
+    .map(m => m.name.replace(/^models\//,""));
+}
+
+/* ---------- render: today ---------- */
+const MAC = [ ["p","Protein","#3f6fa8"], ["c","Carbs","#e0a526"], ["f","Fat","#c2462e"] ];
+function renderToday(){
+  $("hdrDate").textContent = new Date().toLocaleDateString("en-IN",{weekday:"short", day:"numeric", month:"short"});
+  $("keyBanner").classList.toggle("hidden", !!settings.key);
+  const tk = todayKey();
+  const todays = meals.filter(m => dayKey(m.ts)===tk).sort((a,b)=>a.ts-b.ts);
+  const t = sumItems(todays.flatMap(m=>m.items));
+  const left = settings.kcal - t.kcal;
+  $("kcalLeft").textContent = r0(Math.abs(left));
+  $("kcalLeftLbl").textContent = left >= 0 ? "kcal left" : "kcal over";
+  const frac = Math.min(1, t.kcal / (settings.kcal||1));
+  const arc = $("ringArc"); arc.style.strokeDashoffset = 351.86 * (1-frac); arc.style.stroke = left < 0 ? "#c2462e" : "#3d7a55";
+  $("kcalLine").textContent = `${r0(t.kcal)} eaten of ${settings.kcal} kcal goal`;
+  const mb = $("macroBars"); mb.replaceChildren();
+  for (const [k,label,col] of MAC){
+    const goal = settings[k]||1, v = t[k];
+    mb.append(el("div",{}, el("div",{class:"mlabel"}, el("span",{text:label}), el("span",{class:"muted", text:`${r0(v)} / ${goal} g`})),
+      el("div",{class:"bar"}, el("i",{style:`width:${Math.min(100, v/goal*100)}%;background:${col}`}))));
+  }
+  const list = $("todayMeals"); list.replaceChildren();
+  if (!todays.length) list.append(el("p",{class:"small muted", style:"margin:0", text:"Nothing logged yet today. Tap Scan meal."}));
+  for (const m of todays) list.append(mealRow(m));
+  renderExportBanner();
+}
+function mealRow(m){
+  const tot = sumItems(m.items);
+  const th = el("div",{class:"thumb"}); if (m.thumb) th.style.backgroundImage = `url(${m.thumb})`; else th.textContent = "🍽️";
+  const row = el("div",{class:"meal"}, th,
+    el("div",{class:"info"}, el("div",{class:"title", text:`${m.type} · ${fmtTime(m.ts)}`}),
+      el("div",{class:"items", text:m.items.map(i=>i.name).join(", ")}),
+      el("div",{class:"tiny muted", text:`P ${r0(tot.p)} · C ${r0(tot.c)} · F ${r0(tot.f)} g`})),
+    el("div",{class:"kcal", text:`${r0(tot.kcal)} kcal`}));
+  row.addEventListener("click", () => openEditor(m));
+  return row;
+}
+
+/* ---------- render: history ---------- */
+function renderHistory(){
+  const byDay = {};
+  for (const m of meals){ (byDay[dayKey(m.ts)] ||= []).push(m); }
+  const keys = Object.keys(byDay).sort().reverse();
+  const list = $("historyList"); list.replaceChildren();
+  if (!keys.length) list.append(el("p",{class:"small muted", style:"margin:0", text:"No meals yet."}));
+  for (const k of keys){
+    const ms = byDay[k].sort((a,b)=>a.ts-b.ts); const t = sumItems(ms.flatMap(m=>m.items));
+    const over = t.kcal > settings.kcal;
+    const body = el("div",{class:"hidden", style:"margin-top:6px"}); ms.forEach(m => body.append(mealRow(m)));
+    const allExp = ms.every(m=>m.exported);
+    const head = el("div",{class:"spread"},
+      el("div",{}, el("b",{text:fmtDay(k)}), " ", allExp ? el("span",{class:"pill", text:"exported"}) : null,
+        el("div",{class:"tiny muted", text:`${ms.length} meals · P ${r0(t.p)} C ${r0(t.c)} F ${r0(t.f)} g`})),
+      el("div",{class:"kcal", style: over ? "color:#c2462e" : "", text:`${r0(t.kcal)} kcal`}));
+    head.addEventListener("click", ()=> body.classList.toggle("hidden"));
+    list.append(el("div",{class:"day"}, head, body));
+  }
+  const pending = meals.filter(m=>!m.exported).length;
+  $("exportStatus").textContent = pending ? `${pending} meals not yet exported.` : "Everything is exported.";
+}
+function renderExportBanner(){
+  const b = $("exportBanner");
+  const cutoff = Date.now() - KEEP_DAYS*864e5;
+  const old = meals.filter(m => !m.exported && m.ts < cutoff).length;
+  if (old){ b.innerHTML = ""; b.append(el("b",{text:"Weekly export due. "}), `${old} meals are over 7 days old. Open History → Share files, then they'll be cleared.`); b.classList.remove("hidden"); }
+  else b.classList.add("hidden");
+}
+
+/* ---------- editor ---------- */
+let draft = null;   // {id?, ts, type, note, items, thumb, aiNote}
+function openSheet(){ $("sheet").classList.add("open"); }
+function closeSheet(){ $("sheet").classList.remove("open"); draft = null; }
+function newMeal(){
+  draft = null;
+  $("sheetTitle").textContent = "New meal";
+  $("stepPick").classList.remove("hidden"); $("stepWork").classList.add("hidden");
+  $("mealNote").value = ""; openSheet();
+}
+function openEditor(m){
+  draft = JSON.parse(JSON.stringify(m));
+  $("sheetTitle").textContent = "Edit meal";
+  $("stepPick").classList.add("hidden"); $("stepWork").classList.remove("hidden");
+  $("preview").classList.toggle("hidden", !m.thumb); if (m.thumb) $("preview").src = m.thumb;
+  $("working").classList.add("hidden"); $("scanErr").classList.add("hidden");
+  showEditor(); openSheet();
+}
+function showEditor(){
+  $("editor").classList.remove("hidden");
+  $("mealType").value = draft.type;
+  const d = new Date(draft.ts); $("mealTime").value = String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+  $("btnDeleteMeal").classList.toggle("hidden", !draft.id);
+  $("aiNote").textContent = draft.aiNote ? "Scanner note: "+draft.aiNote : "";
+  renderItems();
+}
+function renderItems(){
+  const box = $("items"); box.replaceChildren();
+  draft.items.forEach((it, i) => {
+    const name = el("input",{class:"name", value:it.name}); name.addEventListener("input", e=> it.name = e.target.value);
+    const portion = el("input",{class:"portion", value:it.portion}); portion.addEventListener("input", e=> it.portion = e.target.value);
+    const qtyS = el("span",{text:"×"+it.qty});
+    const minus = el("button",{text:"−"}), plus = el("button",{text:"+"}), del = el("button",{class:"ghost", text:"🗑"});
+    minus.addEventListener("click", ()=>{ it.qty = Math.max(0.25, Math.round((it.qty-0.25)*100)/100); renderItems(); });
+    plus.addEventListener("click", ()=>{ it.qty = Math.round((it.qty+0.25)*100)/100; renderItems(); });
+    del.addEventListener("click", ()=>{ draft.items.splice(i,1); renderItems(); });
+    const nums = el("div",{class:"nums"});
+    for (const [k,lab] of [["kcal","kcal"],["p","protein"],["c","carbs"],["f","fat"]]){
+      const inp = el("input",{type:"number", inputmode:"decimal", value: k==="kcal" ? r0(it[k]*it.qty) : r1(it[k]*it.qty)});
+      inp.addEventListener("change", e => { it[k] = (Number(e.target.value)||0) / it.qty; renderTotals(); });
+      nums.append(el("div",{}, inp, lab));
+    }
+    box.append(el("div",{class:"item"+(it.conf==="low"?" conf-low":"")},
+      el("div",{class:"spread"}, el("div",{style:"flex:1;min-width:0"}, name, portion), el("div",{class:"qty"}, minus, qtyS, plus, del)),
+      nums, it.conf==="low" ? el("div",{class:"tiny", style:"color:#c2462e;margin-top:4px", text:"Low confidence. Please check."}) : null));
+  });
+  if (!draft.items.length) box.append(el("p",{class:"small muted", text:"No items. Add one below."}));
+  renderTotals();
+}
+function renderTotals(){
+  const t = sumItems(draft.items);
+  $("mealTotals").replaceChildren(
+    el("div",{}, el("b",{text:r0(t.kcal)}), el("span",{class:"tiny muted", text:"kcal"})),
+    el("div",{}, el("b",{text:r0(t.p)}), el("span",{class:"tiny muted", text:"protein g"})),
+    el("div",{}, el("b",{text:r0(t.c)}), el("span",{class:"tiny muted", text:"carbs g"})),
+    el("div",{}, el("b",{text:r0(t.f)}), el("span",{class:"tiny muted", text:"fat g"})));
+}
+async function runScan(parts, thumb){
+  const now = Date.now();
+  draft = { ts:now, type:guessType(now), note:$("mealNote").value.trim(), items:[], thumb:thumb||null, aiNote:"" };
+  $("stepPick").classList.add("hidden"); $("stepWork").classList.remove("hidden");
+  $("preview").classList.toggle("hidden", !thumb); if (thumb) $("preview").src = thumb;
+  $("editor").classList.add("hidden"); $("scanErr").classList.add("hidden"); $("working").classList.remove("hidden");
+  try{
+    const out = await gemini(parts);
+    draft.items = out.items; draft.aiNote = out.note;
+    $("working").classList.add("hidden"); showEditor();
+  }catch(e){
+    $("working").classList.add("hidden");
+    $("scanErr").textContent = e.message; $("scanErr").classList.remove("hidden");
+    draft.aiNote = ""; showEditor();   // still allow manual entry
+  }
+}
+async function handleFile(file){
+  if (!file) return;
+  try{
+    const {img, url} = await loadImage(file);
+    const big = toJpeg(img, 1024, 0.8), thumb = toJpeg(img, 160, 0.6);
+    URL.revokeObjectURL(url);
+    const note = $("mealNote").value.trim();
+    await runScan([{ text:prompt(note) }, { inline_data:{ mime_type:"image/jpeg", data:big.split(",")[1] } }], thumb);
+  }catch(e){ toast(e.message); }
+}
+
+/* ---------- export ---------- */
+function exportPayload(){
+  const sel = meals.filter(m => !m.exported).sort((a,b)=>a.ts-b.ts);
+  if (!sel.length) return null;
+  const from = dayKey(sel[0].ts), to = dayKey(sel[sel.length-1].ts);
+  const byDay = {}; for (const m of sel) (byDay[dayKey(m.ts)] ||= []).push(m);
+  const days = Object.keys(byDay).sort();
+  const dt = days.map(k => ({ k, t:sumItems(byDay[k].flatMap(m=>m.items)) }));
+  const avg = dt.reduce((a,d)=>{ for (const x of ["kcal","p","c","f"]) a[x]+=d.t[x]/dt.length; return a; }, {kcal:0,p:0,c:0,f:0});
+  const esc = s => String(s).replace(/\|/g,"/").replace(/\n/g," ");
+  let md = `---\narea: HEALTH\nstatus: active\ntype: meal-log\ncreated: ${todayKey()}\nperiod: ${from} to ${to}\nsource: Thali Scan v1.0\ntags: [nutrition, meal-log]\n---\n\n`;
+  md += `# Meal log ${from} to ${to}\n\nGoals: ${settings.kcal} kcal · protein ${settings.p} g · carbs ${settings.c} g · fat ${settings.f} g\n\n`;
+  md += `## Daily totals\n| Day | kcal | Protein g | Carbs g | Fat g | Meals |\n|---|---|---|---|---|---|\n`;
+  for (const d of dt) md += `| ${d.k} | ${r0(d.t.kcal)} | ${r0(d.t.p)} | ${r0(d.t.c)} | ${r0(d.t.f)} | ${byDay[d.k].length} |\n`;
+  md += `| **Average** | **${r0(avg.kcal)}** | **${r0(avg.p)}** | **${r0(avg.c)}** | **${r0(avg.f)}** | |\n\n## Meals\n`;
+  for (const k of days){
+    md += `\n### ${fmtDay(k)}\n`;
+    for (const m of byDay[k]){
+      const t = sumItems(m.items);
+      md += `- **${m.type} ${fmtTime(m.ts)}** · ${r0(t.kcal)} kcal (P ${r0(t.p)} / C ${r0(t.c)} / F ${r0(t.f)})\n`;
+      for (const it of m.items) md += `  - ${esc(it.name)}, ${esc(it.portion)}${it.qty!==1?` ×${it.qty}`:""}: ${r0(it.kcal*it.qty)} kcal\n`;
+    }
+  }
+  const csvq = s => `"${String(s).replace(/"/g,'""')}"`;
+  let csv = "date,time,meal,item,portion,qty,grams,kcal,protein_g,carbs_g,fat_g,confidence\n";
+  for (const m of sel) for (const it of m.items)
+    csv += [dayKey(m.ts), fmtTime(m.ts), m.type, csvq(it.name), csvq(it.portion), it.qty, r0(it.grams*it.qty), r0(it.kcal*it.qty), r1(it.p*it.qty), r1(it.c*it.qty), r1(it.f*it.qty), it.conf].join(",")+"\n";
+  const base = `${from} to ${to} Meal log`;
+  return { md, csv, base, ids: sel.map(m=>m.id) };
+}
+function afterExport(ids){
+  if (!confirm("Did the export go through? If yes, these meals are marked exported and anything older than 7 days is cleared from the phone.")) return;
+  const set = new Set(ids); meals.forEach(m => { if (set.has(m.id)) m.exported = true; });
+  const cutoff = Date.now() - KEEP_DAYS*864e5;
+  meals = meals.filter(m => !(m.exported && m.ts < cutoff));
+  saveMeals(); renderAll(); toast("Marked as exported");
+}
+async function doShare(){
+  const p = exportPayload(); if (!p) return toast("Nothing new to export");
+  const files = [ new File([p.md], p.base+".md", {type:"text/markdown"}), new File([p.csv], p.base+".csv", {type:"text/csv"}) ];
+  try{
+    if (navigator.canShare && navigator.canShare({ files })){ await navigator.share({ files, title:p.base, text:"File this meal log into the vault (HEALTH/Nutrition/Meal Logs)." }); }
+    else { downloadFiles(p); }
+    afterExport(p.ids);
+  }catch(e){ if (e.name !== "AbortError") toast("Share failed: "+e.message); }
+}
+async function doCopy(){
+  const p = exportPayload(); if (!p) return toast("Nothing new to export");
+  const text = `Please file this Thali Scan meal log into the vault at 02_Areas/HEALTH/Nutrition/Meal Logs/ as "${p.base}.md" and "${p.base}.csv".\n\n=== ${p.base}.md ===\n${p.md}\n=== ${p.base}.csv ===\n${p.csv}`;
+  try{ await navigator.clipboard.writeText(text); toast("Copied. Paste it into a Claude chat."); afterExport(p.ids); }
+  catch(e){ toast("Copy failed: "+e.message); }
+}
+function downloadFiles(p){
+  for (const [data, ext, type] of [[p.md,"md","text/markdown"],[p.csv,"csv","text/csv"]]){
+    const a = el("a",{href:URL.createObjectURL(new Blob([data],{type})), download:`${p.base}.${ext}`}); document.body.append(a); a.click(); a.remove();
+  }
+}
+
+/* ---------- settings ---------- */
+function fillSettings(){
+  $("sKey").value = settings.key; $("gKcal").value = settings.kcal; $("gP").value = settings.p; $("gC").value = settings.c; $("gF").value = settings.f; $("sDiet").value = settings.diet;
+  const sel = $("sModel"); const known = LS.get("ts.models", []);
+  const opts = Array.from(new Set([settings.model, ...known, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]));
+  sel.replaceChildren(...opts.map(m => el("option",{value:m, text:m}))); sel.value = settings.model;
+  const n = meals.length, ex = meals.filter(m=>m.exported).length;
+  $("dataInfo").textContent = `${n} meals on this phone (${ex} already exported). Photos are kept only as tiny thumbnails.`;
+}
+function readSettings(){
+  settings.key = $("sKey").value.trim(); settings.model = $("sModel").value;
+  for (const [k,id] of [["kcal","gKcal"],["p","gP"],["c","gC"],["f","gF"]]) settings[k] = Math.max(0, r0($(id).value)) || DEFAULT_SETTINGS[k];
+  settings.diet = $("sDiet").value.trim();
+  LS.set("ts.settings", settings);
+}
+
+/* ---------- wiring ---------- */
+function show(v){
+  for (const s of ["vToday","vHistory","vSettings"]) $(s).classList.toggle("hidden", s!==v);
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v===v));
+  $("fab").classList.toggle("hidden", v==="vSettings");
+  if (v==="vHistory") renderHistory(); if (v==="vSettings") fillSettings(); if (v==="vToday") renderToday();
+  window.scrollTo(0,0);
+}
+function renderAll(){ renderToday(); if (!$("vHistory").classList.contains("hidden")) renderHistory(); }
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", ()=> show(b.dataset.v)));
+$("fab").addEventListener("click", newMeal);
+$("btnClose").addEventListener("click", closeSheet);
+$("sheet").addEventListener("click", e => { if (e.target.id==="sheet") closeSheet(); });
+$("btnCam").addEventListener("click", ()=> $("fileCam").click());
+$("btnGal").addEventListener("click", ()=> $("fileGal").click());
+for (const id of ["fileCam","fileGal"]) $(id).addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; handleFile(f); });
+$("btnDescribe").addEventListener("click", ()=>{
+  const note = $("mealNote").value.trim(); if (!note) return toast("Type what you ate first");
+  runScan([{ text: prompt(note) + "\nNo photo: estimate from the description only." }], null);
+});
+$("btnAdd").addEventListener("click", async ()=>{
+  const t = $("addText").value.trim(); if (!t || !draft) return;
+  const btn = $("btnAdd"); btn.disabled = true; btn.textContent = "…";
+  try{ const out = await gemini([{ text: prompt(t) + "\nNo photo: estimate only the item(s) described." }]); draft.items.push(...out.items); $("addText").value = ""; renderItems(); }
+  catch(e){ draft.items.push({ name:t, portion:"", grams:0, kcal:0, p:0, c:0, f:0, conf:"low", qty:1 }); renderItems(); toast("Added blank item; fill numbers in. "+e.message); }
+  btn.disabled = false; btn.textContent = "Add";
+});
+$("btnSaveMeal").addEventListener("click", ()=>{
+  if (!draft) return;
+  if (!draft.items.length) return toast("Add at least one item");
+  draft.type = $("mealType").value;
+  const [h, mi] = ($("mealTime").value||"").split(":").map(Number);
+  if (!isNaN(h)){ const d = new Date(draft.ts); d.setHours(h, mi||0, 0, 0); draft.ts = d.getTime(); }
+  if (draft.id){ const i = meals.findIndex(m=>m.id===draft.id); if (i>=0){ draft.exported = false; meals[i] = draft; } }
+  else { draft.id = Date.now().toString(36)+Math.random().toString(36).slice(2,6); meals.push(draft); }
+  saveMeals(); closeSheet(); renderAll(); toast("Meal saved");
+});
+$("btnDeleteMeal").addEventListener("click", ()=>{
+  if (!draft?.id || !confirm("Delete this meal?")) return;
+  meals = meals.filter(m=>m.id!==draft.id); saveMeals(); closeSheet(); renderAll(); toast("Deleted");
+});
+$("btnSaveSettings").addEventListener("click", ()=>{ readSettings(); toast("Settings saved"); renderToday(); });
+$("btnModels").addEventListener("click", async ()=>{
+  readSettings(); $("modelStatus").textContent = "Checking key…";
+  try{ const ms = await listModels(); LS.set("ts.models", ms); fillSettings(); $("modelStatus").textContent = `Key works. ${ms.length} models available.`; }
+  catch(e){ $("modelStatus").textContent = "Problem: "+e.message; }
+});
+$("btnWipe").addEventListener("click", ()=>{
+  if (!confirm("Delete ALL meals on this phone? Export first if you need them.")) return;
+  meals = []; saveMeals(); fillSettings(); renderAll(); toast("All meals deleted");
+});
+$("btnShare").addEventListener("click", doShare);
+$("btnCopy").addEventListener("click", doCopy);
+$("btnDownload").addEventListener("click", ()=>{ const p = exportPayload(); if (!p) return toast("Nothing new to export"); downloadFiles(p); afterExport(p.ids); });
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
+renderToday();
+</script>
+</body>
+</html>
