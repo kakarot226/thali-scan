@@ -1,18 +1,7 @@
-# Thali Scan (v1.0)
+# Thali Scan
 
-Phone web app that scans a photo of an Indian meal and estimates calories, protein, carbs and fat against daily goals.
+A small phone web app that estimates calories and macros from a photo of an Indian meal.
 
-- **Owner:** HEALTH · **Runner:** Gaffer · **Builder:** BUILD · Workshop
-- **Brief and run note:** vault `02_Areas/BUILD/BUILD · Workshop/Meal Scanner/`
-- **AI:** Google Gemini API (free tier). The key is typed into the app's Settings and saved only on the phone. Never commit a key here.
-- **Data:** stored in the phone's browser (localStorage) only. Weekly export as Markdown + CSV, shared into a Claude chat to file in the vault.
-
-## Files
-| File | What |
-|---|---|
-| `index.html` | The whole app (HTML, CSS, JS in one file) |
-| `sw.js` | Service worker: lets the app open offline |
-| `manifest.webmanifest`, `icon*` | Home-screen install |
-
-## Deploy
-Served by GitHub Pages from this repo's `main` branch (root). App URL: https://kakarot226.github.io/thali-scan/
+- Uses the Google Gemini API. Each user enters their own API key in the app's Settings; it is stored only in that device's browser. No keys are kept in this repository.
+- Meals are stored only on the device. A weekly export produces a Markdown note and a CSV.
+- Single-page app: `index.html`, with `sw.js` and `manifest.webmanifest` for offline use and home-screen install.
