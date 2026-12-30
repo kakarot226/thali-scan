@@ -92,7 +92,6 @@ nav button.on{color:var(--green);font-weight:700}
   <!-- TODAY -->
   <section id="vToday">
     <div id="exportBanner" class="banner hidden"></div>
-    <div id="sendBanner" class="banner hidden"></div>
     <div id="keyBanner" class="banner hidden">Add your free Gemini API key in <b>Settings</b> to start scanning.</div>
     <div class="card">
       <div class="ringwrap">
@@ -110,7 +109,6 @@ nav button.on{color:var(--green);font-weight:700}
     <div class="card">
       <h2>Today's meals</h2>
       <div id="todayMeals"></div>
-      <button class="primary hidden" id="btnSendToday" style="width:100%;margin-top:10px">Send to Claude</button>
     </div>
   </section>
 
@@ -121,17 +119,11 @@ nav button.on{color:var(--green);font-weight:700}
       <div id="historyList"></div>
     </div>
     <div class="card">
-      <h2>Send to Claude</h2>
-      <p class="small muted" style="margin-top:0">Copies every meal on this phone and opens your Meal log page. Paste there once and it saves. Sending the same meals again never counts them twice.</p>
-      <button class="primary" id="btnSend" style="width:100%">Send to Claude</button>
-      <p class="tiny muted" id="sendStatus"></p>
-    </div>
-    <div class="card">
-      <h2>Export as files</h2>
-      <p class="small muted" style="margin-top:0">Unsent meals as a Markdown note plus CSV, for when you want the files themselves.</p>
+      <h2>Weekly export</h2>
+      <p class="small muted" style="margin-top:0">Once a week, tap Copy for Claude and paste it into your Claude chat to file it.</p>
       <div class="row" style="flex-wrap:wrap">
+        <button class="primary" id="btnCopy">Copy for Claude</button>
         <button id="btnShare">Share files</button>
-        <button id="btnCopy">Copy as text</button>
         <button id="btnDownload">Download</button>
       </div>
       <p class="tiny muted" id="exportStatus"></p>
@@ -161,8 +153,6 @@ nav button.on{color:var(--green);font-weight:700}
       <input id="sDiet" placeholder="e.g. vegetarian, home-cooked, less oil">
       <label>Your usual sizes, so the scanner need not guess</label>
       <input id="sSizes" placeholder="e.g. my katori 180 ml, one phulka 30 g">
-      <label>Meal log page link (for Send to Claude)</label>
-      <input id="sLog" type="url" autocomplete="off" placeholder="https://claude.ai/artifact/…">
       <div style="margin-top:12px"><button class="primary" id="btnSaveSettings">Save settings</button></div>
     </div>
     <div class="card">
@@ -170,7 +160,7 @@ nav button.on{color:var(--green);font-weight:700}
       <p class="small muted" style="margin-top:0" id="dataInfo"></p>
       <button class="warn" id="btnWipe">Delete all meals on this phone</button>
     </div>
-    <p class="tiny muted" style="text-align:center">Thali Scan v1.1</p>
+    <p class="tiny muted" style="text-align:center">Thali Scan v1.2</p>
   </section>
 </main>
 
@@ -235,13 +225,11 @@ const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
 };
-const DEFAULT_SETTINGS = { key:"", model:"gemini-3.6-flash", kcal:2000, p:100, c:250, f:65, diet:"Indian home food", sizes:"", log:"" };
+const DEFAULT_SETTINGS = { key:"", model:"gemini-3.6-flash", kcal:2000, p:100, c:250, f:65, diet:"Indian home food", sizes:"" };
 let settings = Object.assign({}, DEFAULT_SETTINGS, LS.get("ts.settings", {}));
 let meals = LS.get("ts.meals", []);
 const saveMeals = () => LS.set("ts.meals", meals);
-let deleted = LS.get("ts.deleted", []);   // ids of deleted meals, so the Meal log page drops them too
-let sending = LS.get("ts.sending", null); // {ids, deleted} copied, waiting for "did it save?"
-const saveSending = v => { sending = v; LS.set("ts.sending", v); };
+try{ localStorage.removeItem("ts.sending"); localStorage.removeItem("ts.deleted"); }catch(e){}   // left over from v1.1
 const KEEP_DAYS = 7;
 
 /* ---------- helpers ---------- */
@@ -375,8 +363,7 @@ function renderToday(){
   const list = $("todayMeals"); list.replaceChildren();
   if (!todays.length) list.append(el("p",{class:"small muted", style:"margin:0", text:"Nothing logged yet today. Tap Scan meal."}));
   for (const m of todays) list.append(mealRow(m));
-  $("btnSendToday").classList.toggle("hidden", !hasUnsent());
-  renderSendBanner(); renderExportBanner();
+  renderExportBanner();
 }
 function mealRow(m){
   const tot = sumItems(m.items);
@@ -403,21 +390,20 @@ function renderHistory(){
     const body = el("div",{class:"hidden", style:"margin-top:6px"}); ms.forEach(m => body.append(mealRow(m)));
     const allExp = ms.every(m=>m.exported);
     const head = el("div",{class:"spread"},
-      el("div",{}, el("b",{text:fmtDay(k)}), " ", allExp ? el("span",{class:"pill", text:"sent"}) : null,
+      el("div",{}, el("b",{text:fmtDay(k)}), " ", allExp ? el("span",{class:"pill", text:"exported"}) : null,
         el("div",{class:"tiny muted", text:`${ms.length} meals · P ${r0(t.p)} C ${r0(t.c)} F ${r0(t.f)} g`})),
       el("div",{class:"kcal", style: over ? "color:#c2462e" : "", text:`${r0(t.kcal)} kcal`}));
     head.addEventListener("click", ()=> body.classList.toggle("hidden"));
     list.append(el("div",{class:"day"}, head, body));
   }
   const pending = meals.filter(m=>!m.exported).length;
-  $("sendStatus").textContent = hasUnsent() ? (pending ? `${pending} meal${pending===1?"":"s"} not yet sent.` : "A deleted meal still needs sending.") : "Everything is sent.";
   $("exportStatus").textContent = pending ? `${pending} meal${pending===1?"":"s"} not yet exported.` : "Everything is exported.";
 }
 function renderExportBanner(){
   const b = $("exportBanner");
   const cutoff = Date.now() - KEEP_DAYS*864e5;
   const old = meals.filter(m => !m.exported && m.ts < cutoff).length;
-  if (old){ b.innerHTML = ""; b.append(el("b",{text:"Time to send your meals. "}), `${old} meals are over 7 days old. Tap Send to Claude, then they'll be cleared.`); b.classList.remove("hidden"); }
+  if (old){ b.innerHTML = ""; b.append(el("b",{text:"Weekly export due. "}), `${old} meals are over 7 days old. Open History → Copy for Claude, then they'll be cleared.`); b.classList.remove("hidden"); }
   else b.classList.add("hidden");
 }
 
@@ -533,7 +519,7 @@ function exportPayload(){
   const dt = days.map(k => ({ k, t:sumItems(byDay[k].flatMap(m=>m.items)) }));
   const avg = dt.reduce((a,d)=>{ for (const x of ["kcal","p","c","f"]) a[x]+=d.t[x]/dt.length; return a; }, {kcal:0,p:0,c:0,f:0});
   const esc = s => String(s).replace(/\|/g,"/").replace(/\n/g," ");
-  let md = `---\narea: health\nstatus: active\ntype: meal-log\ncreated: ${todayKey()}\nperiod: ${from} to ${to}\nsource: Thali Scan v1.1\ntags: [nutrition, meal-log]\n---\n\n`;
+  let md = `---\narea: health\nstatus: active\ntype: meal-log\ncreated: ${todayKey()}\nperiod: ${from} to ${to}\nsource: Thali Scan v1.2\ntags: [nutrition, meal-log]\n---\n\n`;
   md += `# Meal log ${from} to ${to}\n\nGoals: ${settings.kcal} kcal · protein ${settings.p} g · carbs ${settings.c} g · fat ${settings.f} g\n\n`;
   md += `## Daily totals\n| Day | kcal | Protein g | Carbs g | Fat g | Meals |\n|---|---|---|---|---|---|\n`;
   for (const d of dt) md += `| ${d.k} | ${r0(d.t.kcal)} | ${r0(d.t.p)} | ${r0(d.t.c)} | ${r0(d.t.f)} | ${byDay[d.k].length} |\n`;
@@ -553,41 +539,12 @@ function exportPayload(){
   const base = `${from} to ${to} Meal log`;
   return { md, csv, base, ids: sel.map(m=>m.id) };
 }
-const hasUnsent = () => meals.some(m => !m.exported) || deleted.length > 0;
-function logLink(){ try{ const u = new URL(settings.log); return u.protocol==="https:" && u.hostname==="claude.ai" ? u.href : ""; }catch(e){ return ""; } }
-// One line of JSON that the Meal log page reads. Meals are matched by id there, so resending is safe.
-function claudePayload(){
-  const hm = ts => { const d = new Date(ts); return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); };
-  return { app:"thali-scan", v:1, meals: meals.slice().sort((a,b)=>a.ts-b.ts).map(m => ({ id:m.id, date:dayKey(m.ts), time:hm(m.ts), type:m.type,
-    items:m.items.map(it => ({ name:it.name, portion:it.portion, qty:Math.round(it.qty*100)/100, grams:r0(it.grams*it.qty), kcal:r0(it.kcal*it.qty), p:r1(it.p*it.qty), c:r1(it.c*it.qty), f:r1(it.f*it.qty), conf:it.conf })) })), deleted:deleted.slice() };
-}
-async function sendToClaude(){
-  if (!meals.length && !deleted.length) return toast("No meals to send yet");
-  const link = logLink(), data = claudePayload();
-  try{ await navigator.clipboard.writeText("Thali Scan meals. Paste this into your Meal log page.\n"+JSON.stringify(data)); }
-  catch(e){ return toast("Copy failed: "+e.message); }
-  saveSending({ ids:data.meals.map(m=>m.id), deleted:data.deleted });
-  show("vToday");
-  if (link) window.open(link, "_blank", "noopener");
-}
-function renderSendBanner(){
-  const b = $("sendBanner"); b.classList.toggle("hidden", !sending); b.replaceChildren(); if (!sending) return;
-  const link = logLink();
-  b.append(el("b",{text:"Meals copied. "}), link ? "Paste them into your Meal log page. Did it say Saved?" : "Add your Meal log page link in Settings, or paste them into a Claude chat. Did it go through?");
-  const yes = el("button",{class:"primary", text:"Yes, saved"}), no = el("button",{text:"Not yet"});
-  yes.addEventListener("click", ()=>{ const s = sending; saveSending(null); deleted = deleted.filter(id => !s.deleted.includes(id)); LS.set("ts.deleted", deleted); markSent(s.ids); });
-  no.addEventListener("click", ()=>{ saveSending(null); renderAll(); });
-  b.append(el("div",{class:"row", style:"margin-top:10px;flex-wrap:wrap"}, yes, no, link ? el("a",{href:link, target:"_blank", rel:"noopener", text:"Open Meal log"}) : null));
-}
 function afterExport(ids){
-  if (!confirm("Did the export go through? If yes, these meals are marked sent and anything older than 7 days is cleared from the phone.")) return;
-  markSent(ids);
-}
-function markSent(ids){
+  if (!confirm("Did the export go through? If yes, these meals are marked exported and anything older than 7 days is cleared from the phone.")) return;
   const set = new Set(ids); meals.forEach(m => { if (set.has(m.id)) m.exported = true; });
   const cutoff = Date.now() - KEEP_DAYS*864e5;
   meals = meals.filter(m => !(m.exported && m.ts < cutoff));
-  saveMeals(); renderAll(); toast("Marked as sent");
+  saveMeals(); renderAll(); toast("Marked as exported");
 }
 async function doShare(){
   const p = exportPayload(); if (!p) return toast("Nothing new to export");
@@ -612,17 +569,17 @@ function downloadFiles(p){
 
 /* ---------- settings ---------- */
 function fillSettings(){
-  $("sKey").value = settings.key; $("gKcal").value = settings.kcal; $("gP").value = settings.p; $("gC").value = settings.c; $("gF").value = settings.f; $("sDiet").value = settings.diet; $("sSizes").value = settings.sizes; $("sLog").value = settings.log;
+  $("sKey").value = settings.key; $("gKcal").value = settings.kcal; $("gP").value = settings.p; $("gC").value = settings.c; $("gF").value = settings.f; $("sDiet").value = settings.diet; $("sSizes").value = settings.sizes;
   const sel = $("sModel"); const known = LS.get("ts.models", []);
   const opts = Array.from(new Set([settings.model, ...known, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]));
   sel.replaceChildren(...opts.map(m => el("option",{value:m, text:m}))); sel.value = settings.model;
   const n = meals.length, ex = meals.filter(m=>m.exported).length;
-  $("dataInfo").textContent = `${n} meals on this phone (${ex} already sent). Photos are kept only as tiny thumbnails.`;
+  $("dataInfo").textContent = `${n} meals on this phone (${ex} already exported). Photos are kept only as tiny thumbnails.`;
 }
 function readSettings(){
   settings.key = $("sKey").value.trim(); settings.model = $("sModel").value;
   for (const [k,id] of [["kcal","gKcal"],["p","gP"],["c","gC"],["f","gF"]]) settings[k] = Math.max(0, r0($(id).value)) || DEFAULT_SETTINGS[k];
-  settings.diet = $("sDiet").value.trim(); settings.sizes = $("sSizes").value.trim(); settings.log = $("sLog").value.trim();
+  settings.diet = $("sDiet").value.trim(); settings.sizes = $("sSizes").value.trim(); delete settings.log;
   LS.set("ts.settings", settings);
 }
 
@@ -662,14 +619,12 @@ $("btnSaveMeal").addEventListener("click", ()=>{
   const d = new Date(draft.ts); if (y && mo && da) d.setFullYear(y, mo-1, da); if (!isNaN(h)) d.setHours(h, mi||0, 0, 0);
   if (d.getTime() > Date.now() + 6e4) return toast("That date or time is in the future");
   draft.ts = d.getTime();
-  if (sending) saveSending({ ...sending, ids:sending.ids.filter(id => id !== draft.id) });
   if (draft.id){ const i = meals.findIndex(m=>m.id===draft.id); if (i>=0){ draft.exported = false; meals[i] = draft; } }
   else { draft.id = Date.now().toString(36)+Math.random().toString(36).slice(2,6); meals.push(draft); }
   saveMeals(); closeSheet(); renderAll(); toast("Meal saved");
 });
 $("btnDeleteMeal").addEventListener("click", ()=>{
   if (!draft?.id || !confirm("Delete this meal?")) return;
-  deleted.push(draft.id); LS.set("ts.deleted", deleted);
   meals = meals.filter(m=>m.id!==draft.id); saveMeals(); closeSheet(); renderAll(); toast("Deleted");
 });
 $("btnSaveSettings").addEventListener("click", ()=>{ readSettings(); toast("Settings saved"); renderToday(); });
@@ -682,8 +637,6 @@ $("btnWipe").addEventListener("click", ()=>{
   if (!confirm("Delete ALL meals on this phone? Export first if you need them.")) return;
   meals = []; saveMeals(); fillSettings(); renderAll(); toast("All meals deleted");
 });
-$("btnSend").addEventListener("click", sendToClaude);
-$("btnSendToday").addEventListener("click", sendToClaude);
 $("btnShare").addEventListener("click", doShare);
 $("btnCopy").addEventListener("click", doCopy);
 $("btnDownload").addEventListener("click", ()=>{ const p = exportPayload(); if (!p) return toast("Nothing new to export"); downloadFiles(p); afterExport(p.ids); });
