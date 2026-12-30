@@ -66,7 +66,8 @@ nav button.on{color:var(--green);font-weight:700}
 .item .portion{border:0;padding:0;background:transparent;font-size:13px;color:var(--muted)}
 .nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
 .nums div{font-size:11px;color:var(--muted);text-align:center}
-.nums input{padding:6px 4px;text-align:center;font-size:15px}
+.nums.five{grid-template-columns:repeat(5,1fr)}
+.nums input{padding:6px 2px;text-align:center;font-size:15px}
 .qty{display:flex;align-items:center;gap:6px}
 .qty button{padding:4px 10px;border-radius:8px}
 .qty span{min-width:36px;text-align:center;font-weight:600}
@@ -91,6 +92,7 @@ nav button.on{color:var(--green);font-weight:700}
   <!-- TODAY -->
   <section id="vToday">
     <div id="exportBanner" class="banner hidden"></div>
+    <div id="sendBanner" class="banner hidden"></div>
     <div id="keyBanner" class="banner hidden">Add your free Gemini API key in <b>Settings</b> to start scanning.</div>
     <div class="card">
       <div class="ringwrap">
@@ -108,6 +110,7 @@ nav button.on{color:var(--green);font-weight:700}
     <div class="card">
       <h2>Today's meals</h2>
       <div id="todayMeals"></div>
+      <button class="primary hidden" id="btnSendToday" style="width:100%;margin-top:10px">Send to Claude</button>
     </div>
   </section>
 
@@ -118,11 +121,17 @@ nav button.on{color:var(--green);font-weight:700}
       <div id="historyList"></div>
     </div>
     <div class="card">
-      <h2>Weekly export</h2>
-      <p class="small muted" style="margin-top:0">Sends unexported meals as a Markdown note plus CSV. Share or paste it into a chat to file it.</p>
+      <h2>Send to Claude</h2>
+      <p class="small muted" style="margin-top:0">Copies every meal on this phone and opens your Meal log page. Paste there once and it saves. Sending the same meals again never counts them twice.</p>
+      <button class="primary" id="btnSend" style="width:100%">Send to Claude</button>
+      <p class="tiny muted" id="sendStatus"></p>
+    </div>
+    <div class="card">
+      <h2>Export as files</h2>
+      <p class="small muted" style="margin-top:0">Unsent meals as a Markdown note plus CSV, for when you want the files themselves.</p>
       <div class="row" style="flex-wrap:wrap">
-        <button class="primary" id="btnShare">Share files</button>
-        <button id="btnCopy">Copy for Claude</button>
+        <button id="btnShare">Share files</button>
+        <button id="btnCopy">Copy as text</button>
         <button id="btnDownload">Download</button>
       </div>
       <p class="tiny muted" id="exportStatus"></p>
@@ -150,6 +159,10 @@ nav button.on{color:var(--green);font-weight:700}
       </div>
       <label>Diet notes for the scanner</label>
       <input id="sDiet" placeholder="e.g. vegetarian, home-cooked, less oil">
+      <label>Your usual sizes, so the scanner need not guess</label>
+      <input id="sSizes" placeholder="e.g. my katori 180 ml, one phulka 30 g">
+      <label>Meal log page link (for Send to Claude)</label>
+      <input id="sLog" type="url" autocomplete="off" placeholder="https://claude.ai/artifact/…">
       <div style="margin-top:12px"><button class="primary" id="btnSaveSettings">Save settings</button></div>
     </div>
     <div class="card">
@@ -157,7 +170,7 @@ nav button.on{color:var(--green);font-weight:700}
       <p class="small muted" style="margin-top:0" id="dataInfo"></p>
       <button class="warn" id="btnWipe">Delete all meals on this phone</button>
     </div>
-    <p class="tiny muted" style="text-align:center">Thali Scan v1.0</p>
+    <p class="tiny muted" style="text-align:center">Thali Scan v1.1</p>
   </section>
 </main>
 
@@ -191,11 +204,12 @@ nav button.on{color:var(--green);font-weight:700}
       <div id="working" class="hidden"><div class="spinner"></div><p class="small muted" style="text-align:center">Reading your thali…</p></div>
       <div id="scanErr" class="err hidden"></div>
       <div id="editor" class="hidden">
-        <div class="row" style="margin-bottom:10px">
-          <select id="mealType" style="flex:1">
+        <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
+          <select id="mealType" style="flex:1 0 100%">
             <option>Breakfast</option><option>Lunch</option><option>Snack</option><option>Dinner</option>
           </select>
-          <input id="mealTime" type="time" style="flex:1">
+          <input id="mealDate" type="date" style="flex:1" aria-label="Date eaten">
+          <input id="mealTime" type="time" style="flex:1" aria-label="Time eaten">
         </div>
         <div id="items"></div>
         <div class="row" style="margin:6px 0 12px">
@@ -221,10 +235,13 @@ const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
 };
-const DEFAULT_SETTINGS = { key:"", model:"gemini-3.6-flash", kcal:2000, p:100, c:250, f:65, diet:"Indian home food" };
+const DEFAULT_SETTINGS = { key:"", model:"gemini-3.6-flash", kcal:2000, p:100, c:250, f:65, diet:"Indian home food", sizes:"", log:"" };
 let settings = Object.assign({}, DEFAULT_SETTINGS, LS.get("ts.settings", {}));
 let meals = LS.get("ts.meals", []);
 const saveMeals = () => LS.set("ts.meals", meals);
+let deleted = LS.get("ts.deleted", []);   // ids of deleted meals, so the Meal log page drops them too
+let sending = LS.get("ts.sending", null); // {ids, deleted} copied, waiting for "did it save?"
+const saveSending = v => { sending = v; LS.set("ts.sending", v); };
 const KEEP_DAYS = 7;
 
 /* ---------- helpers ---------- */
@@ -262,31 +279,53 @@ function toJpeg(img, max, q){
 
 /* ---------- Gemini ---------- */
 const API = "https://generativelanguage.googleapis.com/v1beta";
+const NUM = d => ({type:"NUMBER", description:d});
+const ITEM_KEYS = ["name","unit","count","grams_each","kcal_100g","protein_100g","carbs_100g","fat_100g","confidence"];
+// Gemini reports weight and values per 100 g; the app does the multiplying, so the arithmetic is never guessed.
 const SCHEMA = {
   type:"OBJECT",
   properties:{
+    scale:{ type:"STRING", description:"What you used to judge size, e.g. 'steel thali about 30 cm, katori about 150 ml', or 'description only'" },
     items:{ type:"ARRAY", items:{ type:"OBJECT", properties:{
       name:{type:"STRING", description:"Dish name as an Indian would say it, e.g. Dal tadka, Phulka, Bhindi masala"},
-      portion:{type:"STRING", description:"Household measure, e.g. '2 medium', '1 katori (150 ml)'"},
-      grams:{type:"NUMBER"}, kcal:{type:"NUMBER"}, protein_g:{type:"NUMBER"}, carbs_g:{type:"NUMBER"}, fat_g:{type:"NUMBER"},
+      unit:{type:"STRING", description:"ONE unit of it, never several, e.g. 'medium phulka', 'katori (150 ml)', 'serving'"},
+      count:NUM("How many of that unit were eaten, e.g. 3 for three phulkas, 0.5 for half a katori"),
+      grams_each:NUM("Edible weight in grams of ONE unit, cooked, as served"),
+      kcal_100g:NUM("kcal per 100 g as served, including absorbed oil and ghee"),
+      protein_100g:NUM("Protein, g per 100 g as served"), carbs_100g:NUM("Carbohydrate, g per 100 g as served"), fat_100g:NUM("Fat, g per 100 g as served, including absorbed oil and ghee"),
       confidence:{type:"STRING", enum:["high","medium","low"]}
-    }, required:["name","portion","grams","kcal","protein_g","carbs_g","fat_g","confidence"] } },
-    note:{ type:"STRING", description:"One short line: assumptions about oil/ghee or hidden items, or 'not food' if no food is visible" }
+    }, required:ITEM_KEYS, propertyOrdering:ITEM_KEYS } },
+    note:{ type:"STRING", description:"One short line: the oil/ghee you assumed in teaspoons and any hidden items, or 'not food' if no food is visible" }
   },
-  required:["items","note"]
+  required:["scale","items","note"], propertyOrdering:["scale","items","note"]
 };
 function prompt(extra){
   return `You are a nutritionist who knows Indian home food very well (North and South Indian, Rajasthani, street food).
-Identify every distinct food and drink item in this meal and estimate the portion actually on the plate.
-Use household Indian measures: katori/bowl ≈ 150 ml, medium phulka/roti ≈ 35-40 g, paratha ≈ 80 g, rice serving in grams, glass ≈ 200 ml.
-Account for visible ghee, oil, butter and tadka. Count multiples (e.g. 3 rotis = one item with portion "3 medium").
-Use standard Indian food composition values (IFCT/NIN). Be realistic, not optimistic.
-Person's diet: ${settings.diet || "Indian"}.${extra ? `\nUser's note about the meal (trust this over the photo for quantities): ${extra}` : ""}
-Return per-item totals for the stated portion.`;
+Work in this order: find something of known size in the photo (plate, katori, spoon, hand) and state it in "scale"; list every distinct food and drink; for each give ONE unit, how many, the weight of one unit, and values per 100 g of the food AS SERVED (cooked, not raw).
+Usual Indian measures unless told otherwise: katori ≈ 150 ml (thick sabzi or dal ≈ 150 g), phulka/roti ≈ 35-40 g cooked, plain paratha ≈ 80 g, glass ≈ 200 ml, teaspoon of oil or ghee ≈ 5 g.
+${settings.sizes ? `This person's own sizes, which replace the usual ones: ${settings.sizes}\n` : ""}Reference points per 100 g as served: phulka without ghee ≈ 260-300 kcal, 8-11 g protein; plain cooked rice ≈ 130 kcal, 2.7 g protein; jeera rice or other rice cooked with ghee ≈ 150-180 kcal; home paratha with oil or ghee ≈ 290-330 kcal; whole cooked dal ≈ 80-130 kcal, 4-8 g protein depending on thickness; curd ≈ 60-100 kcal, 3-4 g protein; full-fat paneer ≈ 290-320 kcal, 18-20 g protein; boiled egg ≈ 155 kcal, 12.6 g protein; cooked chicken breast ≈ 165 kcal, 31 g protein; soya chunks ≈ 345 kcal, 52 g protein DRY but only about a third of that once soaked and cooked; whey powder ≈ 380-400 kcal, 75-80 g protein (one scoop ≈ 30 g).
+Raw dal, rice and flour values are far higher than cooked ones: never use them for cooked food.
+Count visible ghee, butter and oil on top as separate items; include cooking oil inside the dish's own values. Anything fried or pan-fried must come out above its plain value: a pan-fried slab holds about 1 teaspoon of oil.
+kcal_100g must agree with 4 x protein + 4 x carbs + 9 x fat within about 10%.
+Give your best central estimate, neither low nor high. Use confidence "low" when the food is hidden, mixed or the size is a guess.
+Person's diet: ${settings.diet || "Indian"}.${extra ? `\nThe person's note about the meal (trust it over the photo for what was eaten and how much): ${extra}` : ""}`;
+}
+const pos = n => Math.max(0, Number(n) || 0);
+// Values here are for one unit; the item's qty holds the count.
+function toItem(it){
+  const g = pos(it.grams_each), k = pos(it.kcal_100g), p = pos(it.protein_100g), c = pos(it.carbs_100g), f = pos(it.fat_100g);
+  const unit = String(it.unit||"serving");
+  const macroK = 4*p + 4*c + 9*f;
+  let warn = "";
+  if (k > 902 || p + c + f > 101) warn = "These numbers are not possible for this weight.";
+  else if (Math.abs(macroK - k) > Math.max(25, 0.25*k)) warn = "Calories don't match the protein, carbs and fat.";
+  else if (!g) warn = "No weight was given.";
+  return { name:String(it.name||"Item"), portion:unit, grams:r1(g), kcal:k*g/100, p:p*g/100, c:c*g/100, f:f*g/100,
+    conf: warn ? "low" : (it.confidence||"medium"), warn, qty: pos(it.count) || 1 };
 }
 async function gemini(parts){
   if (!settings.key) throw new Error("No API key yet. Add it in Settings.");
-  const body = { contents:[{ role:"user", parts }], generationConfig:{ temperature:0.2, responseMimeType:"application/json", responseSchema:SCHEMA } };
+  const body = { contents:[{ role:"user", parts }], generationConfig:{ responseMimeType:"application/json", responseSchema:SCHEMA } };
   const res = await fetch(`${API}/models/${encodeURIComponent(settings.model)}:generateContent`, {
     method:"POST", headers:{ "Content-Type":"application/json", "x-goog-api-key":settings.key }, body:JSON.stringify(body)
   });
@@ -300,11 +339,8 @@ async function gemini(parts){
   }
   const text = data?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("") || "";
   let out; try{ out = JSON.parse(text); }catch(e){ throw new Error("Could not read Gemini's answer. Try again."); }
-  const items = (out.items||[]).map(it => ({
-    name:String(it.name||"Item"), portion:String(it.portion||""), grams:r0(it.grams),
-    kcal:r0(it.kcal), p:r1(it.protein_g), c:r1(it.carbs_g), f:r1(it.fat_g), conf:it.confidence||"medium", qty:1
-  }));
-  return { items, note:String(out.note||"") };
+  const items = (out.items||[]).map(toItem);
+  return { items, note:[out.note, out.scale ? "Size judged from: "+out.scale : ""].filter(Boolean).join(" · ") };
 }
 async function listModels(){
   if (!settings.key) throw new Error("Add the key first.");
@@ -339,7 +375,8 @@ function renderToday(){
   const list = $("todayMeals"); list.replaceChildren();
   if (!todays.length) list.append(el("p",{class:"small muted", style:"margin:0", text:"Nothing logged yet today. Tap Scan meal."}));
   for (const m of todays) list.append(mealRow(m));
-  renderExportBanner();
+  $("btnSendToday").classList.toggle("hidden", !hasUnsent());
+  renderSendBanner(); renderExportBanner();
 }
 function mealRow(m){
   const tot = sumItems(m.items);
@@ -366,20 +403,21 @@ function renderHistory(){
     const body = el("div",{class:"hidden", style:"margin-top:6px"}); ms.forEach(m => body.append(mealRow(m)));
     const allExp = ms.every(m=>m.exported);
     const head = el("div",{class:"spread"},
-      el("div",{}, el("b",{text:fmtDay(k)}), " ", allExp ? el("span",{class:"pill", text:"exported"}) : null,
+      el("div",{}, el("b",{text:fmtDay(k)}), " ", allExp ? el("span",{class:"pill", text:"sent"}) : null,
         el("div",{class:"tiny muted", text:`${ms.length} meals · P ${r0(t.p)} C ${r0(t.c)} F ${r0(t.f)} g`})),
       el("div",{class:"kcal", style: over ? "color:#c2462e" : "", text:`${r0(t.kcal)} kcal`}));
     head.addEventListener("click", ()=> body.classList.toggle("hidden"));
     list.append(el("div",{class:"day"}, head, body));
   }
   const pending = meals.filter(m=>!m.exported).length;
-  $("exportStatus").textContent = pending ? `${pending} meals not yet exported.` : "Everything is exported.";
+  $("sendStatus").textContent = hasUnsent() ? (pending ? `${pending} meal${pending===1?"":"s"} not yet sent.` : "A deleted meal still needs sending.") : "Everything is sent.";
+  $("exportStatus").textContent = pending ? `${pending} meal${pending===1?"":"s"} not yet exported.` : "Everything is exported.";
 }
 function renderExportBanner(){
   const b = $("exportBanner");
   const cutoff = Date.now() - KEEP_DAYS*864e5;
   const old = meals.filter(m => !m.exported && m.ts < cutoff).length;
-  if (old){ b.innerHTML = ""; b.append(el("b",{text:"Weekly export due. "}), `${old} meals are over 7 days old. Open History → Share files, then they'll be cleared.`); b.classList.remove("hidden"); }
+  if (old){ b.innerHTML = ""; b.append(el("b",{text:"Time to send your meals. "}), `${old} meals are over 7 days old. Tap Send to Claude, then they'll be cleared.`); b.classList.remove("hidden"); }
   else b.classList.add("hidden");
 }
 
@@ -404,6 +442,7 @@ function openEditor(m){
 function showEditor(){
   $("editor").classList.remove("hidden");
   $("mealType").value = draft.type;
+  $("mealDate").value = dayKey(draft.ts); $("mealDate").max = todayKey();
   const d = new Date(draft.ts); $("mealTime").value = String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
   $("btnDeleteMeal").classList.toggle("hidden", !draft.id);
   $("aiNote").textContent = draft.aiNote ? "Scanner note: "+draft.aiNote : "";
@@ -413,21 +452,38 @@ function renderItems(){
   const box = $("items"); box.replaceChildren();
   draft.items.forEach((it, i) => {
     const name = el("input",{class:"name", value:it.name}); name.addEventListener("input", e=> it.name = e.target.value);
-    const portion = el("input",{class:"portion", value:it.portion}); portion.addEventListener("input", e=> it.portion = e.target.value);
-    const qtyS = el("span",{text:"×"+it.qty});
-    const minus = el("button",{text:"−"}), plus = el("button",{text:"+"}), del = el("button",{class:"ghost", text:"🗑"});
-    minus.addEventListener("click", ()=>{ it.qty = Math.max(0.25, Math.round((it.qty-0.25)*100)/100); renderItems(); });
-    plus.addEventListener("click", ()=>{ it.qty = Math.round((it.qty+0.25)*100)/100; renderItems(); });
+    const portion = el("input",{class:"portion", value:it.portion, "aria-label":"One portion"}); portion.addEventListener("input", e=> it.portion = e.target.value);
+    const redo = el("button",{class:"hidden", style:"margin-top:8px;font-size:14px", text:"Work the numbers out again"});
+    for (const inp of [name, portion]) inp.addEventListener("input", ()=> redo.classList.remove("hidden"));
+    redo.addEventListener("click", async ()=>{
+      const d0 = draft; redo.disabled = true; redo.textContent = "Working…";
+      try{
+        const out = await gemini([{ text: prompt(`${it.qty} x ${it.portion} ${it.name}`) + "\nNo photo: estimate only this one item." }]);
+        const n = out.items[0]; if (!n) throw new Error("No numbers came back.");
+        if (draft !== d0) return;
+        const at = draft.items.indexOf(it); if (at < 0) return;
+        draft.items[at] = { ...n, name:it.name }; renderItems();
+      }catch(e){ toast(e.message); redo.disabled = false; redo.textContent = "Work the numbers out again"; }
+    });
+    const step = () => it.qty >= 2 ? 0.5 : 0.25;
+    const qtyS = el("span",{text:"×"+Math.round(it.qty*100)/100});
+    const minus = el("button",{text:"−", "aria-label":"Less"}), plus = el("button",{text:"+", "aria-label":"More"}), del = el("button",{class:"ghost", text:"🗑", "aria-label":"Remove item"});
+    minus.addEventListener("click", ()=>{ it.qty = Math.max(0.25, Math.round((it.qty-(it.qty > 2 ? 0.5 : 0.25))*100)/100); renderItems(); });
+    plus.addEventListener("click", ()=>{ it.qty = Math.round((it.qty+step())*100)/100; renderItems(); });
     del.addEventListener("click", ()=>{ draft.items.splice(i,1); renderItems(); });
-    const nums = el("div",{class:"nums"});
-    for (const [k,lab] of [["kcal","kcal"],["p","protein"],["c","carbs"],["f","fat"]]){
-      const inp = el("input",{type:"number", inputmode:"decimal", value: k==="kcal" ? r0(it[k]*it.qty) : r1(it[k]*it.qty)});
-      inp.addEventListener("change", e => { it[k] = (Number(e.target.value)||0) / it.qty; renderTotals(); });
+    const nums = el("div",{class:"nums five"});
+    for (const [k,lab] of [["grams","weight g"],["kcal","kcal"],["p","protein"],["c","carbs"],["f","fat"]]){
+      const inp = el("input",{type:"number", inputmode:"decimal", "aria-label":lab, value: k==="kcal"||k==="grams" ? r0(it[k]*it.qty) : r1(it[k]*it.qty)});
+      inp.addEventListener("change", e => {
+        const v = pos(e.target.value) / it.qty;
+        if (k==="grams" && it.grams > 0 && v > 0){ const s = v / it.grams; for (const x of ["kcal","p","c","f"]) it[x] *= s; it.grams = v; renderItems(); }
+        else { it[k] = v; renderTotals(); }
+      });
       nums.append(el("div",{}, inp, lab));
     }
     box.append(el("div",{class:"item"+(it.conf==="low"?" conf-low":"")},
       el("div",{class:"spread"}, el("div",{style:"flex:1;min-width:0"}, name, portion), el("div",{class:"qty"}, minus, qtyS, plus, del)),
-      nums, it.conf==="low" ? el("div",{class:"tiny", style:"color:#c2462e;margin-top:4px", text:"Low confidence. Please check."}) : null));
+      nums, redo, it.conf==="low" ? el("div",{class:"tiny", style:"color:#c2462e;margin-top:4px", text:(it.warn || "Low confidence.")+" Please check."}) : null));
   });
   if (!draft.items.length) box.append(el("p",{class:"small muted", text:"No items. Add one below."}));
   renderTotals();
@@ -477,7 +533,7 @@ function exportPayload(){
   const dt = days.map(k => ({ k, t:sumItems(byDay[k].flatMap(m=>m.items)) }));
   const avg = dt.reduce((a,d)=>{ for (const x of ["kcal","p","c","f"]) a[x]+=d.t[x]/dt.length; return a; }, {kcal:0,p:0,c:0,f:0});
   const esc = s => String(s).replace(/\|/g,"/").replace(/\n/g," ");
-  let md = `---\narea: health\nstatus: active\ntype: meal-log\ncreated: ${todayKey()}\nperiod: ${from} to ${to}\nsource: Thali Scan v1.0\ntags: [nutrition, meal-log]\n---\n\n`;
+  let md = `---\narea: health\nstatus: active\ntype: meal-log\ncreated: ${todayKey()}\nperiod: ${from} to ${to}\nsource: Thali Scan v1.1\ntags: [nutrition, meal-log]\n---\n\n`;
   md += `# Meal log ${from} to ${to}\n\nGoals: ${settings.kcal} kcal · protein ${settings.p} g · carbs ${settings.c} g · fat ${settings.f} g\n\n`;
   md += `## Daily totals\n| Day | kcal | Protein g | Carbs g | Fat g | Meals |\n|---|---|---|---|---|---|\n`;
   for (const d of dt) md += `| ${d.k} | ${r0(d.t.kcal)} | ${r0(d.t.p)} | ${r0(d.t.c)} | ${r0(d.t.f)} | ${byDay[d.k].length} |\n`;
@@ -487,22 +543,51 @@ function exportPayload(){
     for (const m of byDay[k]){
       const t = sumItems(m.items);
       md += `- **${m.type} ${fmtTime(m.ts)}** · ${r0(t.kcal)} kcal (P ${r0(t.p)} / C ${r0(t.c)} / F ${r0(t.f)})\n`;
-      for (const it of m.items) md += `  - ${esc(it.name)}, ${esc(it.portion)}${it.qty!==1?` ×${it.qty}`:""}: ${r0(it.kcal*it.qty)} kcal\n`;
+      for (const it of m.items) md += `  - ${esc(it.name)}, ${esc(it.portion)}${it.qty!==1?` ×${Math.round(it.qty*100)/100}`:""}: ${r0(it.kcal*it.qty)} kcal\n`;
     }
   }
   const csvq = s => `"${String(s).replace(/"/g,'""')}"`;
-  let csv = "date,time,meal,item,portion,qty,grams,kcal,protein_g,carbs_g,fat_g,confidence\n";
+  let csv = "date,time,meal,item,portion,qty,grams,kcal,protein_g,carbs_g,fat_g,confidence,meal_id\n";
   for (const m of sel) for (const it of m.items)
-    csv += [dayKey(m.ts), fmtTime(m.ts), m.type, csvq(it.name), csvq(it.portion), it.qty, r0(it.grams*it.qty), r0(it.kcal*it.qty), r1(it.p*it.qty), r1(it.c*it.qty), r1(it.f*it.qty), it.conf].join(",")+"\n";
+    csv += [dayKey(m.ts), fmtTime(m.ts), m.type, csvq(it.name), csvq(it.portion), it.qty, r0(it.grams*it.qty), r0(it.kcal*it.qty), r1(it.p*it.qty), r1(it.c*it.qty), r1(it.f*it.qty), it.conf, m.id].join(",")+"\n";
   const base = `${from} to ${to} Meal log`;
   return { md, csv, base, ids: sel.map(m=>m.id) };
 }
+const hasUnsent = () => meals.some(m => !m.exported) || deleted.length > 0;
+function logLink(){ try{ const u = new URL(settings.log); return u.protocol==="https:" && u.hostname==="claude.ai" ? u.href : ""; }catch(e){ return ""; } }
+// One line of JSON that the Meal log page reads. Meals are matched by id there, so resending is safe.
+function claudePayload(){
+  const hm = ts => { const d = new Date(ts); return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); };
+  return { app:"thali-scan", v:1, meals: meals.slice().sort((a,b)=>a.ts-b.ts).map(m => ({ id:m.id, date:dayKey(m.ts), time:hm(m.ts), type:m.type,
+    items:m.items.map(it => ({ name:it.name, portion:it.portion, qty:Math.round(it.qty*100)/100, grams:r0(it.grams*it.qty), kcal:r0(it.kcal*it.qty), p:r1(it.p*it.qty), c:r1(it.c*it.qty), f:r1(it.f*it.qty), conf:it.conf })) })), deleted:deleted.slice() };
+}
+async function sendToClaude(){
+  if (!meals.length && !deleted.length) return toast("No meals to send yet");
+  const link = logLink(), data = claudePayload();
+  try{ await navigator.clipboard.writeText("Thali Scan meals. Paste this into your Meal log page.\n"+JSON.stringify(data)); }
+  catch(e){ return toast("Copy failed: "+e.message); }
+  saveSending({ ids:data.meals.map(m=>m.id), deleted:data.deleted });
+  show("vToday");
+  if (link) window.open(link, "_blank", "noopener");
+}
+function renderSendBanner(){
+  const b = $("sendBanner"); b.classList.toggle("hidden", !sending); b.replaceChildren(); if (!sending) return;
+  const link = logLink();
+  b.append(el("b",{text:"Meals copied. "}), link ? "Paste them into your Meal log page. Did it say Saved?" : "Add your Meal log page link in Settings, or paste them into a Claude chat. Did it go through?");
+  const yes = el("button",{class:"primary", text:"Yes, saved"}), no = el("button",{text:"Not yet"});
+  yes.addEventListener("click", ()=>{ const s = sending; saveSending(null); deleted = deleted.filter(id => !s.deleted.includes(id)); LS.set("ts.deleted", deleted); markSent(s.ids); });
+  no.addEventListener("click", ()=>{ saveSending(null); renderAll(); });
+  b.append(el("div",{class:"row", style:"margin-top:10px;flex-wrap:wrap"}, yes, no, link ? el("a",{href:link, target:"_blank", rel:"noopener", text:"Open Meal log"}) : null));
+}
 function afterExport(ids){
-  if (!confirm("Did the export go through? If yes, these meals are marked exported and anything older than 7 days is cleared from the phone.")) return;
+  if (!confirm("Did the export go through? If yes, these meals are marked sent and anything older than 7 days is cleared from the phone.")) return;
+  markSent(ids);
+}
+function markSent(ids){
   const set = new Set(ids); meals.forEach(m => { if (set.has(m.id)) m.exported = true; });
   const cutoff = Date.now() - KEEP_DAYS*864e5;
   meals = meals.filter(m => !(m.exported && m.ts < cutoff));
-  saveMeals(); renderAll(); toast("Marked as exported");
+  saveMeals(); renderAll(); toast("Marked as sent");
 }
 async function doShare(){
   const p = exportPayload(); if (!p) return toast("Nothing new to export");
@@ -527,17 +612,17 @@ function downloadFiles(p){
 
 /* ---------- settings ---------- */
 function fillSettings(){
-  $("sKey").value = settings.key; $("gKcal").value = settings.kcal; $("gP").value = settings.p; $("gC").value = settings.c; $("gF").value = settings.f; $("sDiet").value = settings.diet;
+  $("sKey").value = settings.key; $("gKcal").value = settings.kcal; $("gP").value = settings.p; $("gC").value = settings.c; $("gF").value = settings.f; $("sDiet").value = settings.diet; $("sSizes").value = settings.sizes; $("sLog").value = settings.log;
   const sel = $("sModel"); const known = LS.get("ts.models", []);
   const opts = Array.from(new Set([settings.model, ...known, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]));
   sel.replaceChildren(...opts.map(m => el("option",{value:m, text:m}))); sel.value = settings.model;
   const n = meals.length, ex = meals.filter(m=>m.exported).length;
-  $("dataInfo").textContent = `${n} meals on this phone (${ex} already exported). Photos are kept only as tiny thumbnails.`;
+  $("dataInfo").textContent = `${n} meals on this phone (${ex} already sent). Photos are kept only as tiny thumbnails.`;
 }
 function readSettings(){
   settings.key = $("sKey").value.trim(); settings.model = $("sModel").value;
   for (const [k,id] of [["kcal","gKcal"],["p","gP"],["c","gC"],["f","gF"]]) settings[k] = Math.max(0, r0($(id).value)) || DEFAULT_SETTINGS[k];
-  settings.diet = $("sDiet").value.trim();
+  settings.diet = $("sDiet").value.trim(); settings.sizes = $("sSizes").value.trim(); settings.log = $("sLog").value.trim();
   LS.set("ts.settings", settings);
 }
 
@@ -573,13 +658,18 @@ $("btnSaveMeal").addEventListener("click", ()=>{
   if (!draft.items.length) return toast("Add at least one item");
   draft.type = $("mealType").value;
   const [h, mi] = ($("mealTime").value||"").split(":").map(Number);
-  if (!isNaN(h)){ const d = new Date(draft.ts); d.setHours(h, mi||0, 0, 0); draft.ts = d.getTime(); }
+  const [y, mo, da] = ($("mealDate").value||"").split("-").map(Number);
+  const d = new Date(draft.ts); if (y && mo && da) d.setFullYear(y, mo-1, da); if (!isNaN(h)) d.setHours(h, mi||0, 0, 0);
+  if (d.getTime() > Date.now() + 6e4) return toast("That date or time is in the future");
+  draft.ts = d.getTime();
+  if (sending) saveSending({ ...sending, ids:sending.ids.filter(id => id !== draft.id) });
   if (draft.id){ const i = meals.findIndex(m=>m.id===draft.id); if (i>=0){ draft.exported = false; meals[i] = draft; } }
   else { draft.id = Date.now().toString(36)+Math.random().toString(36).slice(2,6); meals.push(draft); }
   saveMeals(); closeSheet(); renderAll(); toast("Meal saved");
 });
 $("btnDeleteMeal").addEventListener("click", ()=>{
   if (!draft?.id || !confirm("Delete this meal?")) return;
+  deleted.push(draft.id); LS.set("ts.deleted", deleted);
   meals = meals.filter(m=>m.id!==draft.id); saveMeals(); closeSheet(); renderAll(); toast("Deleted");
 });
 $("btnSaveSettings").addEventListener("click", ()=>{ readSettings(); toast("Settings saved"); renderToday(); });
@@ -592,6 +682,8 @@ $("btnWipe").addEventListener("click", ()=>{
   if (!confirm("Delete ALL meals on this phone? Export first if you need them.")) return;
   meals = []; saveMeals(); fillSettings(); renderAll(); toast("All meals deleted");
 });
+$("btnSend").addEventListener("click", sendToClaude);
+$("btnSendToday").addEventListener("click", sendToClaude);
 $("btnShare").addEventListener("click", doShare);
 $("btnCopy").addEventListener("click", doCopy);
 $("btnDownload").addEventListener("click", ()=>{ const p = exportPayload(); if (!p) return toast("Nothing new to export"); downloadFiles(p); afterExport(p.ids); });
